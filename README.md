@@ -5,6 +5,8 @@
 整个转换过程完全在你的浏览器本地运行——无需安装 Python、Node.js，无需搭建后端服务器，也无需任何 Spotify 或 Apple API 密钥。✨
 
 ---
+<img width="1606" height="1048" alt="image" src="https://github.com/user-attachments/assets/501805b0-f45e-42ed-802a-1f3531a5d889" />
+
 
 ## ✨ 功能特性
 
