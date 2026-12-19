@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spotify Export → am-hook Converter</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1115;
+      --card: #181b22;
+      --border: #2a2f3a;
+      --text: #eef1f6;
+      --muted: #9aa3b2;
+      --accent: #fa2d48;
+      --ok: #3ddc97;
+      --miss: #ffb454;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    p.sub { margin: 0 0 20px; color: var(--muted); font-size: 0.92rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .drop {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 22px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s;
+      margin-bottom: 12px;
+    }
+    .drop:hover, .drop.drag { border-color: var(--accent); }
+    .drop input { display: none; }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      background: #101318;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      resize: vertical;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 160px;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], select {
+      width: 100%;
+      padding: 9px 10px;
+      background: #101318;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.92rem;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #fff; }
+    button.secondary { background: #262b36; color: var(--text); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { font-size: 0.9rem; margin-bottom: 8px; color: var(--muted); }
+    progress { width: 100%; height: 8px; accent-color: var(--accent); }
+    .log {
+      margin-top: 12px;
+      max-height: 260px;
+      overflow-y: auto;
+      background: #101318;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+    }
+    .ok { color: var(--ok); }
+    .miss { color: var(--miss); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Universal Playlist → am-hook Converter</h1>
+    <p class="sub">Supports Trackify JSON, JSPF JSON, Exportify / TuneMyMusic / Soundiiz CSV, or plain text lists.</p>
+
+    <div class="card">
+      <label class="drop" id="dropZone">
+        <input type="file" id="fileInput" accept=".json,.csv,.txt" />
+        <strong>Click to choose a file</strong> or drag &amp; drop it here (<code>.json</code>, <code>.csv</code>, <code>.txt</code>)
+      </label>
+
+      <label for="rawInput">Or paste JSON / CSV / tracklist directly:</label>
+      <textarea id="rawInput" placeholder="Paste your Trackify JSON, Exportify CSV, or lines like: 歲月如歌 - Eason Chan"></textarea>
+
+      <div class="row">
+        <div>
+          <label for="playlistName">Playlist Name</label>
+          <input type="text" id="playlistName" placeholder="My Playlist" value="Imported Playlist" />
+        </div>
+        <div>
+          <label for="country">Apple Storefront</label>
+          <select id="country">
+            <option value="ca" selected>Canada (ca)</option>
+            <option value="us">United States (us)</option>
+            <option value="gb">United Kingdom (gb)</option>
+            <option value="hk">Hong Kong (hk)</option>
+            <option value="tw">Taiwan (tw)</option>
+            <option value="cn">China (cn)</option>
+            <option value="jp">Japan (jp)</option>
+            <option value="au">Australia (au)</option>
+            <option value="sg">Singapore (sg)</option>
+            <option value="de">Germany (de)</option>
+            <option value="fr">France (fr)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="convertBtn">Convert to am-hook JSON</button>
+        <button class="secondary" id="stopBtn" disabled>Stop</button>
+        <button class="secondary" id="downloadBtn" disabled>Download .am-hook-playlist.json</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="status" id="statusText">Waiting for input.</div>
+      <progress id="prog" value="0" max="100"></progress>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let stopFlag = false;
+    let outputData = null;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function randId(len) {
+      const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+      let out = "";
+      for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    function slugify(str) {
+      const cleaned = String(str || "song")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-")
+        .replace(/[^\p{L}\p{N}-]+/gu, "")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "");
+      return encodeURIComponent(cleaned || "song");
+    }
+
+    function cleanTitle(title) {
+      return String(title || "")
+        .replace(/\s*[\(\[（【].*?[\)\]）】]/g, "")
+        .replace(/\s*[-–—]\s*(電視劇|電影|feat\.?|remaster|live|version).*$/i, "")
+        .trim();
+    }
+
+    function stripQuery(url) {
+      return url ? String(url).split("?")[0] : "";
+    }
+
+    function parseAdded(val) {
+      if (typeof val === "number" && Number.isFinite(val)) return val;
+      if (typeof val === "string" && val.trim()) {
+        const t = Date.parse(val);
+        if (!Number.isNaN(t)) return t;
+      }
+      return Date.now();
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [], cur = "", inQ = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQ) {
+          if (ch === '"' && next === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQ = false;
+          else cur += ch;
+        } else {
+          if (ch === '"') inQ = true;
+          else if (ch === ",") { row.push(cur); cur = ""; }
+          else if (ch === "\r" && next === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; i++; }
+          else if (ch === "\n" || ch === "\r") { row.push(cur); rows.push(row); row = []; cur = ""; }
+          else cur += ch;
+        }
+      }
+      if (cur.length || row.length) { row.push(cur); rows.push(row); }
+      return rows.filter((r) => r.some((c) => c.trim() !== ""));
+    }
+
+    function parseInput(raw, fallbackName) {
+      const text = raw.replace(/^\uFEFF/, "").trim();
+      if (!text) return { name: fallbackName, tracks: [] };
+
+      // 1. Try JSON (Trackify, JSPF, or generic array)
+      if (text.startsWith("{") || text.startsWith("[")) {
+        try {
+          const data = JSON.parse(text);
+          if (Array.isArray(data.tracks)) {
+            return {
+              name: data.name || fallbackName,
+              tracks: data.tracks.map((t) => ({
+                title: t.title || t.name || "",
+                artist: Array.isArray(t.artists) ? (t.artists[0] || "") : (t.artist || ""),
+                duration: Number(t.length || t.duration || 0),
+                added: t.added || t.addedAt || null,
+              })).filter((t) => t.title),
+            };
+          }
+          if (data.playlist && Array.isArray(data.playlist.track)) {
+            return {
+              name: data.playlist.title || fallbackName,
+              tracks: data.playlist.track.map((t) => ({
+                title: t.title || "",
+                artist: t.creator || "",
+                duration: Number(t.duration || 0),
+                added: null,
+              })).filter((t) => t.title),
+            };
+          }
+          if (Array.isArray(data)) {
+            return {
+              name: fallbackName,
+              tracks: data.map((t) => ({
+                title: t.title || t.name || "",
+                artist: Array.isArray(t.artists) ? (t.artists[0] || "") : (t.artist || ""),
+                duration: Number(t.length || t.duration || 0),
+                added: t.added || t.addedAt || null,
+              })).filter((t) => t.title),
+            };
+          }
+        } catch (_) {}
+      }
+
+      // 2. Try CSV (Exportify, TuneMyMusic, Soundiiz)
+      const rows = parseCSV(text);
+      if (rows.length > 1 && rows[0].length > 1) {
+        const headers = rows[0].map((h) => h.trim().toLowerCase());
+        const findCol = (names) => headers.findIndex((h) => names.includes(h));
+        const iTitle = findCol(["track name", "title", "track title", "track", "song", "name"]);
+        const iArtist = findCol(["artist name(s)", "artist name", "artists", "artist", "creator"]);
+        const iDur = findCol(["duration (ms)", "duration_ms", "duration", "length"]);
+        const iAdded = findCol(["added at", "added", "date added"]);
+        const iPl = findCol(["playlist name", "playlist"]);
+
+        if (iTitle !== -1) {
+          const plName = (iPl !== -1 && rows[1][iPl]) ? rows[1][iPl].trim() : fallbackName;
+          return {
+            name: plName,
+            tracks: rows.slice(1).map((r) => ({
+              title: (r[iTitle] || "").trim(),
+              artist: iArtist !== -1 ? (r[iArtist] || "").split(/[;,]/)[0].trim() : "",
+              duration: iDur !== -1 ? Number(r[iDur] || 0) : 0,
+              added: iAdded !== -1 ? r[iAdded] : null,
+            })).filter((t) => t.title),
+          };
+        }
+      }
+
+      // 3. Fallback: plain text lines ("Title - Artist")
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      return {
+        name: fallbackName,
+        tracks: lines.map((line) => {
+          const parts = line.split(/\s+[-–—]\s+/);
+          return {
+            title: parts[0].trim(),
+            artist: parts.slice(1).join(" ").trim(),
+            duration: 0,
+            added: null,
+          };
+        }),
+      };
+    }
+
+    function itunesSearchOnce(term, country) {
+      return new Promise((resolve) => {
+        const cb = "__amh_cb_" + Math.random().toString(36).slice(2);
+        const script = document.createElement("script");
+        let settled = false;
+
+        const cleanup = () => {
+          delete window[cb];
+          script.remove();
+        };
+
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(null);
+        }, 10000);
+
+        window[cb] = (data) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          resolve((data && data.results) || []);
+        };
+
+        const params = new URLSearchParams({
+          term,
+          entity: "song",
+          country,
+          limit: "8",
+          callback: cb,
+        });
+        script.src = "https://itunes.apple.com/search?" + params.toString();
+        script.onerror = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          resolve(null);
+        };
+        document.body.appendChild(script);
+      });
+    }
+
+    async function itunesSearch(term, country) {
+      let res = await itunesSearchOnce(term, country);
+      if (res === null) {
+        await sleep(3000);
+        res = await itunesSearchOnce(term, country);
+      }
+      return res || [];
+    }
+
+    function pickBest(results, targetMs) {
+      if (!results.length) return null;
+      if (!targetMs) return results[0];
+      return results.reduce((best, cur) => {
+        const db = Math.abs((best.trackTimeMillis || targetMs) - targetMs);
+        const dc = Math.abs((cur.trackTimeMillis || targetMs) - targetMs);
+        return dc < db ? cur : best;
+      });
+    }
+
+    function appendLog(text, cls = "") {
+      const el = document.createElement("div");
+      if (cls) el.className = cls;
+      el.textContent = text;
+      $("log").appendChild(el);
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+
+    function loadFile(file) {
+      const base = file.name.replace(/\.[^.]+$/, "") || "Imported Playlist";
+      const reader = new FileReader();
+      reader.onload = () => {
+        $("rawInput").value = reader.result;
+        const parsed = parseInput(reader.result, base);
+        $("playlistName").value = parsed.name || base;
+        $("statusText").textContent = `Loaded ${parsed.tracks.length} tracks from "${file.name}".`;
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    $("fileInput").addEventListener("change", (e) => {
+      if (e.target.files[0]) loadFile(e.target.files[0]);
+    });
+
+    const dz = $("dropZone");
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("drag");
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    });
+
+    $("stopBtn").addEventListener("click", () => { stopFlag = true; });
+
+    $("convertBtn").addEventListener("click", async () => {
+      const fallbackName = $("playlistName").value.trim() || "Imported Playlist";
+      const parsed = parseInput($("rawInput").value, fallbackName);
+      if (!parsed.tracks.length) {
+        $("statusText").textContent = "No tracks found in input.";
+        return;
+      }
+
+      const country = $("country").value;
+      const plName = $("playlistName").value.trim() || parsed.name || "Imported Playlist";
+
+      stopFlag = false;
+      outputData = null;
+      $("log").textContent = "";
+      $("prog").max = parsed.tracks.length;
+      $("prog").value = 0;
+      $("convertBtn").disabled = true;
+      $("downloadBtn").disabled = true;
+      $("stopBtn").disabled = false;
+
+      const amTracks = [];
+      const missed = [];
+
+      for (let i = 0; i < parsed.tracks.length; i++) {
+        if (stopFlag) break;
+        const t = parsed.tracks[i];
+        $("statusText").textContent = `Matching ${i + 1} / ${parsed.tracks.length}: ${t.title}`;
+
+        const short = cleanTitle(t.title);
+        const queries = [];
+        if (t.artist) queries.push(`${t.title} ${t.artist}`);
+        if (short && short !== t.title && t.artist) queries.push(`${short} ${t.artist}`);
+        queries.push(short || t.title);
+
+        let hit = null;
+        for (const q of queries) {
+          const results = await itunesSearch(q, country);
+          if (results.length) {
+            hit = pickBest(results, t.duration);
+            break;
+          }
+          await sleep(200);
+        }
+
+        if (!hit) {
+          missed.push(`${i + 1}. ${t.title}${t.artist ? " - " + t.artist : ""}`);
+          appendLog(`[MISS] ${t.title}${t.artist ? " - " + t.artist : ""}`, "miss");
+        } else {
+          const tid = String(hit.trackId);
+          const aid = String(hit.collectionId);
+          const tname = hit.trackName || t.title;
+          const aname = hit.artistName || t.artist || "Unknown";
+          const alb = hit.collectionName || "";
+
+          const artUrl = stripQuery(hit.artistViewUrl);
+          const albUrl = stripQuery(hit.collectionViewUrl);
+          const art = (hit.artworkUrl100 || "").replace(/\/\d+x\d+bb\.[a-z]+$/i, "/{w}x{h}bb.{f}");
+
+          amTracks.push({
+            uid: randId(12),
+            addedAt: parseAdded(t.added),
+            kind: "song",
+            id: tid,
+            country,
+            name: tname,
+            artist: aname,
+            artists: artUrl.startsWith("https://music.apple.com/")
+              ? [{ name: aname, href: "/" + artUrl }]
+              : [],
+            album: alb,
+            albumId: aid,
+            albumHref: albUrl.startsWith("https://music.apple.com/")
+              ? "/" + albUrl
+              : `/https://music.apple.com/${country}/album/${slugify(alb)}/${aid}`,
+            href: `/https://music.apple.com/${country}/song/${slugify(tname)}/${tid}`,
+            artwork: art.startsWith("https://") ? art : "",
+            bgColor: "1d1d1f",
+            duration: hit.trackTimeMillis || t.duration || 0,
+            explicit: hit.trackExplicitness === "explicit",
+          });
+          appendLog(`[OK]   ${t.title} -> ${tname} (${tid})`, "ok");
+        }
+
+        $("prog").value = i + 1;
+        await sleep(350);
+      }
+
+      const now = Date.now();
+      outputData = {
+        format: "am-hook-library",
+        version: 1,
+        exportedAt: new Date(now).toISOString(),
+        items: [],
+        playlists: [
+          {
+            id: "p." + randId(14),
+            name: plName,
+            description: "",
+            folderId: "",
+            favorite: 0,
+            createdAt: now,
+            updatedAt: now,
+            tracks: amTracks,
+          },
+        ],
+        folders: [],
+      };
+
+      $("convertBtn").disabled = false;
+      $("stopBtn").disabled = true;
+      $("downloadBtn").disabled = amTracks.length === 0;
+      $("statusText").textContent =
+        `${stopFlag ? "Stopped" : "Done"}: matched ${amTracks.length} / ${parsed.tracks.length} tracks.` +
+        (missed.length ? ` (${missed.length} unmatched)` : "");
+    });
+
+    $("downloadBtn").addEventListener("click", () => {
+      if (!outputData) return;
+      const safeName = ($("playlistName").value.trim() || "playlist").replace(/[\\/:*?"<>|]+/g, "_");
+      const blob = new Blob([JSON.stringify(outputData, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${safeName}.am-hook-playlist.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  </script>
+</body>
+</html>
